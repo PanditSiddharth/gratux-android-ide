@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "id": "studic.android-dev",
+  "name": "Android Development",
+  "description": "Build Android apps inside Gratux: install tools one by one, create projects, build APKs, or build on a remote machine over SSH.",
+  "longDescription": "Experimental. Tested on one arm64 phone.\n\n- Install or remove each tool separately; see its size and download source. Interrupted downloads resume.\n- Create a Compose, Kotlin + XML, Java or Capacitor project and build it with Gradle.\n- React Native (Expo) projects run with Expo Go; Flutter needs its SDK, for example on an SSH server.\n- Copy the APK to Downloads to install it.\n- Build on another machine over SSH.\n\nLayout XML preview is approximate. Not included: exact layout or Compose preview, release signing, NDK builds. Google SDK downloads are covered by the Android SDK licence.",
+  "icon": "icon.png",
+  "version": "0.3.1",
+  "publisher": "studic",
+  "license": "MIT",
+  "type": "typescript",
+  "main": "dist/extension.js",
+  "engines": {
+    "gratux": "^1.0.0"
+  },
+  "categories": [
+    "Android"
+  ],
+  "permissions": [
+    "terminal.execute",
+    "terminal.read",
+    "workspace.read",
+    "filesystem.read",
+    "ui.panel",
+    "ui.notifications",
+    "commands.register"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "views": [
+      {
+        "id": "androidDev",
+        "title": "Android",
+        "location": "panel"
+      }
+    ],
+    "commands": [
+      {
+        "id": "androidDev.open",
+        "title": "Android: Open tools",
+        "category": "Android"
+      }
+    ],
+    "workbench": [
+      {
+        "type": "android",
+        "title": "Android",
+        "script": "assets/adev.sh",
+        "toolsCommand": "androidDev.open"
+      }
+    ]
+  }
+}
