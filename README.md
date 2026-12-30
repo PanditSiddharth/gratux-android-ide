@@ -1,4 +1,4 @@
-# Gratux Android Studio
+# Gratux Android IDE
 
 Android development for [Gratux](https://gratux.studic.in): the Android extension and its build script. MIT licensed. Gratux itself is a separate, proprietary app and is not part of this repository.
 
@@ -27,4 +27,4 @@ Project types: `compose`, `views`, `java`, `capacitor`, `react-native`, `flutter
 
 Android SDK downloads are covered by the Android SDK licence. Other downloaded tools keep their own licences.
 
-Not affiliated with or endorsed by Google. Android Studio is a trademark of Google LLC.
+Not affiliated with or endorsed by Google. Android is a trademark of Google LLC.
