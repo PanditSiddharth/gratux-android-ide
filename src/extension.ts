@@ -44,6 +44,32 @@ async function run(args: string[]): Promise<void> {
   await shown.execute(`bash ${q(script)} ${args.map(q).join(" ")}`);
 }
 
+const TYPES: Record<string, string> = {
+  "Compose (Kotlin)": "compose",
+  "Kotlin + XML": "views",
+  "Java": "java",
+  "Capacitor (web)": "capacitor",
+  "React Native (Expo)": "react-native",
+  "Flutter (needs SDK)": "flutter",
+};
+
+async function newProject(): Promise<void> {
+  const form = await window.showForm({
+    title: "New Android project",
+    submitLabel: "Create",
+    fields: [
+      { id: "name", label: "App name (letters, numbers, - or _)", required: true },
+      { id: "pkg", label: "Package name", placeHolder: "com.example.<name>" },
+      { id: "type", label: "Type", type: "select", options: Object.keys(TYPES) },
+    ],
+  });
+  if (!form) return;
+  const name = String(form.name).trim();
+  if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(name)) throw new Error("Start the name with a letter; use letters, numbers, - or _");
+  const pkg = String(form.pkg).trim();
+  await run(["new", `${home()}/${name}`, TYPES[String(form.type)] ?? "compose", ...(pkg ? [pkg] : [])]);
+}
+
 interface Message {
   type?: string;
   id?: string;
@@ -85,13 +111,8 @@ async function handle(view: WebviewView, m: Message): Promise<void> {
       if (answer === "Remove") await run(["remove", m.id ?? ""]);
       break;
     }
-    case "newViews":
-    case "newCapacitor":
-    case "newExpo":
-    case "newFlutter":
-    case "newJava":
-    case "newCompose":
-      await run(["new", needProject(), ({ newJava: "java", newViews: "views", newCapacitor: "capacitor", newExpo: "react-native", newFlutter: "flutter" } as Record<string, string>)[m.type] ?? "compose"]);
+    case "newProject":
+      await newProject();
       break;
     case "build":
       await run(["build", needProject(), (m.task ?? "").trim() || "assembleDebug"]);
@@ -128,7 +149,7 @@ h3{margin:14px 0 4px;font-size:13px}#error{color:#f48771}
 <input id="project" placeholder="Project folder (full path)">
 <input id="task" placeholder="Gradle task (assembleDebug)">
 <button data-a="build">Build</button><button data-a="installApk">Install APK</button><button data-a="export">APK to Downloads</button>
-<button data-a="newCompose">New Compose app</button><button data-a="newViews">New Kotlin + XML app</button><button data-a="newJava">New Java app</button><button data-a="newCapacitor">New Capacitor (web) app</button><button data-a="newExpo">New React Native (Expo) app</button><button data-a="newFlutter">New Flutter app (needs SDK)</button>
+<button data-a="newProject">New project…</button>
 <input id="host" placeholder="Remote build: user@host"><button data-a="remote">Build on remote</button>
 <h3>Layout preview (approximate)</h3>
 <input id="layout" placeholder="app/src/main/res/layout/activity_main.xml">
@@ -238,5 +259,8 @@ export async function activate(context: ExtensionContext): Promise<void> {
   context.subscriptions.push(
     window.registerWebviewViewProvider(VIEW_ID, provider),
     commands.registerCommand("androidDev.open", () => window.showView(VIEW_ID)),
+    commands.registerCommand("androidDev.newProject", () =>
+      newProject().catch((error) => window.showErrorMessage(error instanceof Error ? error.message : String(error))),
+    ),
   );
 }

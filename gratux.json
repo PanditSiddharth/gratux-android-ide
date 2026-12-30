@@ -5,9 +5,10 @@
   "description": "Build Android apps inside Gratux: install tools one by one, create projects, build APKs, or build on a remote machine over SSH.",
   "longDescription": "Experimental. Tested on one arm64 phone.\n\n- Install or remove each tool separately; see its size and download source. Interrupted downloads resume.\n- Create a Compose, Kotlin + XML, Java or Capacitor project and build it with Gradle.\n- React Native (Expo) projects run with Expo Go; Flutter needs its SDK, for example on an SSH server.\n- Copy the APK to Downloads to install it.\n- Build on another machine over SSH.\n\nLayout XML preview is approximate. Not included: exact layout or Compose preview, release signing, NDK builds. Google SDK downloads are covered by the Android SDK licence.",
   "icon": "icon.png",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "publisher": "studic",
   "license": "MIT",
+  "repository": "https://github.com/PanditSiddharth/gratux-android-ide",
   "type": "typescript",
   "main": "dist/extension.js",
   "engines": {
@@ -41,8 +42,16 @@
         "id": "androidDev.open",
         "title": "Android: Open tools",
         "category": "Android"
+      },
+      {
+        "id": "androidDev.newProject",
+        "title": "Android: New project",
+        "category": "Android"
       }
     ],
+    "uninstall": {
+      "script": "assets/adev.sh"
+    },
     "workbench": [
       {
         "type": "android",

@@ -230,6 +230,24 @@ install() {
     echo "Installed: $(title "$1")"
 }
 
+# For the uninstall dialog: only what this extension may remove.
+cleanup_list() {
+    local id
+    for id in $IDS; do
+        present "$id" || continue
+        if [ -n "$(packages "$id")" ] && ! grep -qs "^$id " "$OURS"; then continue; fi
+        echo "$id|$(title "$id")|$(size "$id")"
+    done
+}
+
+cleanup() {
+    local id order="" failed=0
+    # Reverse install order, so a tool goes before what it depends on.
+    for id in $IDS; do case " $* " in *" $id "*) order="$id $order" ;; esac; done
+    for id in $order; do (remove "$id") || failed=1; done
+    return $failed
+}
+
 remove() {
     known "$1"
     if [ -n "$(packages "$1")" ]; then
@@ -620,6 +638,8 @@ case $cmd in
     install) install "$1" ;;
     install-core) install_core ;;
     remove) remove "$1" ;;
+    cleanup-list) cleanup_list ;;
+    cleanup) cleanup "$@" ;;
     java) use_java "${1:-}" ;;
     deps) deps "$@" ;;
     new) new_project "$1" "${2:-compose}" "${3:-}" ;;
