@@ -47,6 +47,97 @@ present() { case $1 in
 
 known() { case " $IDS " in *" $1 "*) ;; *) die "unknown component: $1" ;; esac; }
 
+# Any other SDK platform or build tools a project asks for: "platform:35", "build-tools:35.0.0".
+sdk_package() { # <kind:version>
+    local kind=${1%%:*} v=${1#*:} path dir xml=$ROOT/dl/repository.xml url sum
+    [[ $v =~ ^[0-9]+(\.[0-9]+)*$ ]] || die "bad SDK version: $v"
+    case $kind in platform) path="platforms;android-$v" dir=$ROOT/sdk/platforms/android-$v ;;
+        build-tools) path="build-tools;$v" dir=$ROOT/sdk/build-tools/$v ;; *) die "unknown SDK package: $1" ;; esac
+    [ -d "$dir" ] && { echo "$path: already available"; return; }
+    command -v unzip >/dev/null || die "install device-tools first"
+    curl -fsSL --retry 5 -o "$xml" "$REPO/repository2-3.xml" || die "cannot read Google's SDK list"
+    read -r url sum < <(awk -v want="path=\"$path\"" '
+        index($0,"<remotePackage ") {on=index($0,want)>0}
+        !on {next}
+        /<archive>/ {u="";c="";h=""}
+        match($0,/<checksum[^>]*>[0-9a-f]+/) {c=substr($0,RSTART,RLENGTH); sub(/.*>/,"",c)}
+        match($0,/<url>[^<]+/) {u=substr($0,RSTART+5,RLENGTH-5)}
+        match($0,/<host-os>[a-z]+/) {h=substr($0,RSTART+9,RLENGTH-9)}
+        /<\/archive>/ {if (h=="" || h=="linux") {print u, c; exit}}' "$xml")
+    [[ $url =~ ^[A-Za-z0-9._-]+\.zip$ && $sum =~ ^[0-9a-f]{40}$ ]] || die "Google has no package $path"
+    download "$REPO/$url" sdk-package.zip sha1sum "$sum"
+    unpack sdk-package.zip "$dir"
+    echo "Installed: $path"
+}
+
+# The compileSdk values written in a project (build files and version catalog).
+project_sdks() { # <project>
+    { grep -rhoE '\bcompileSdk(Version)?[ =(]+[0-9]+|\brelease\([0-9]+' --include='*.gradle' --include='*.gradle.kts' "$1"
+      grep -hiE '^compile-?sdk[A-Za-z_-]* *=' "$1/gradle/libs.versions.toml" 2>/dev/null; } | grep -oE '[0-9]+' | sort -un
+}
+
+# Says before a build what an Android Studio project needs and this device lacks.
+check_needs() { # <project>
+    local v missing=()
+    grep -rqE 'externalNativeBuild|ndkVersion' --include='*.gradle' --include='*.gradle.kts' "$1" &&
+        die "this project has native (NDK) code, which cannot be built on the phone; build it on a server over SSH"
+    for v in $(project_sdks "$1"); do
+        compgen -G "$ROOT/sdk/platforms/android-$v" >/dev/null || compgen -G "$ROOT/sdk/platforms/android-$v.*" >/dev/null || missing+=("adev install platform:$v")
+    done
+    [ ${#missing[@]} -eq 0 ] || die "this project needs more SDK parts. Run: ${missing[*]/%/;}"
+}
+
+# ---- dependencies of a module (default: app). Only add and remove change the build file. ----
+module_file() { # <project> <module>
+    local f
+    for f in "$1/$2/build.gradle.kts" "$1/$2/build.gradle"; do [ -f "$f" ] && { echo "$f"; return; }; done
+    die "no build file for module $2"
+}
+latest_of() { # <group> <artifact>: newest stable version on Google Maven or Maven Central
+    local path=${1//.//}/$2/maven-metadata.xml base v
+    for base in https://dl.google.com/dl/android/maven2 https://repo1.maven.org/maven2; do
+        v=$(curl -fsSL --max-time 30 "$base/$path" 2>/dev/null | grep -oE '<version>[^<]+' | cut -d'>' -f2 |
+            grep -viE 'alpha|beta|rc|snapshot|-m[0-9]|dev|eap|preview' | sort -V | tail -1)
+        [ -n "$v" ] && { echo "$v"; return; }
+    done
+    return 1
+}
+deps() { # <project> list|outdated|search <words>|add <group:artifact[:version]>|remove <group:artifact> [module]
+    local p=$1 act=${2:-list} arg=${3:-} module=${4:-app} f g a v line new
+    case $act in list|outdated) module=${3:-app} ;; esac
+    if [ "$act" = search ]; then
+        [[ $arg =~ ^[A-Za-z0-9._:-]+$ ]] || die "search with one word"
+        curl -fsSL --max-time 30 "https://search.maven.org/solrsearch/select?q=$arg&rows=15&wt=json" |
+            grep -oE '"id":"[^"]+","g":"[^"]+","a":"[^"]+","latestVersion":"[^"]+"' | sed 's/"id":"\([^"]*\)".*"latestVersion":"\([^"]*\)"/\1:\2/' || die "nothing found (searches Maven Central; add AndroidX by its full name)"
+        return
+    fi
+    f=$(module_file "$p" "$module") || exit 1
+    case $act in
+        list) grep -E '^\s*[A-Za-z]*([Ii]mplementation|api|compileOnly|runtimeOnly|ksp|kapt)\b' "$f" | sed 's/^ *//' || echo "no dependencies" ;;
+        outdated)
+            grep -oE "[\"'][A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+:[0-9][A-Za-z0-9_.-]*[\"']" "$f" | tr -d "\"'" | while IFS=: read -r g a v; do
+                new=$(latest_of "$g" "$a") || continue
+                [ "$new" != "$v" ] && [ "$(printf '%s\n' "$v" "$new" | sort -V | tail -1)" = "$new" ] && echo "$g:$a $v -> $new"
+            done; echo "== checked (versions from a catalog or BOM are not listed)" ;;
+        add)
+            [[ $arg =~ ^[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+(:[A-Za-z0-9_.+-]+)?$ ]] || die "give group:artifact or group:artifact:version"
+            IFS=: read -r g a v <<<"$arg"
+            [ -n "$v" ] || v=$(latest_of "$g" "$a") || die "not found: $g:$a"
+            grep -qE "[\"']$g:$a[:\"']" "$f" && die "$g:$a is already there; remove it first"
+            case $f in *.kts) line="    implementation(\"$g:$a:$v\")" ;; *) line="    implementation \"$g:$a:$v\"" ;; esac
+            if grep -qE '^dependencies[[:space:]]*\{[[:space:]]*$' "$f"; then
+                awk -v l="$line" '{print} !d && /^dependencies[[:space:]]*\{[[:space:]]*$/ {print l; d=1}' "$f" >"$f.new" && mv "$f.new" "$f"
+            else printf '\ndependencies {\n%s\n}\n' "$line" >>"$f"; fi
+            echo "Added $g:$a:$v to $module. It downloads at the next build." ;;
+        remove)
+            [[ $arg =~ ^[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+$ ]] || die "give group:artifact"
+            grep -qE "[\"']$arg[:\"']" "$f" || die "$arg is not written directly in $module (a version catalog entry is edited in gradle/libs.versions.toml)"
+            sed -i "/^[[:space:]]*[A-Za-z]*\([ (]\)[\"']${arg//./\\.}[:\"']/d" "$f"
+            echo "Removed $arg from $module" ;;
+        *) die "deps: list, outdated, search, add or remove" ;;
+    esac
+}
+
 # id|kind|state|title|size|source
 list() {
     local id state
@@ -113,6 +204,7 @@ XML
 }
 
 install() {
+    case $1 in platform:*|build-tools:*) sdk_package "$1"; return ;; esac
     known "$1"
     [ "$1" = cache ] && die "the cache fills itself during builds"
     if present "$1"; then echo "$(title "$1"): already available"; return; fi
@@ -340,6 +432,7 @@ build() { # <project> [task]; the project's own files are never changed
     [ -f "$p/gradlew" ] || present gradle || missing+=(gradle)
     [ ${#missing[@]} -eq 0 ] || die "install first: ${missing[*]}"
     [ -f "$(dir_of platform-37)/package.xml" ] || platform_xml
+    check_needs "$p"
     local sdk_dir
     sdk_dir=$(sed -n 's/^sdk\.dir=//p' "$p/local.properties" 2>/dev/null)
     [ -z "$sdk_dir" ] || [ "$sdk_dir" = "$ROOT/sdk" ] || die "local.properties points to $sdk_dir; remove that line to build here"
@@ -528,6 +621,7 @@ case $cmd in
     install-core) install_core ;;
     remove) remove "$1" ;;
     java) use_java "${1:-}" ;;
+    deps) deps "$@" ;;
     new) new_project "$1" "${2:-compose}" "${3:-}" ;;
     build) build "$1" "${2:-}" ;;
     import) import_project "${1:-}" ;;
@@ -536,5 +630,5 @@ case $cmd in
     restore) restore ;;
     install-apk) install_apk "$1" ;;
     remote) remote "$1" "$2" "${3:-}" ;;
-    *) die "usage: adev list|install <id>|install-core|remove <id>|java [21|25]|new <dir> <compose|views|java|capacitor|react-native|flutter>|build <dir> [task]|install-apk <dir>|export <dir>|backup|restore|remote <user@host> <dir> [task]" ;;
+    *) die "usage: adev list|install <id>|install-core|remove <id>|java [21|25]|deps <dir> list|outdated|search|add|remove|new <dir> <compose|views|java|capacitor|react-native|flutter>|build <dir> [task]|install-apk <dir>|export <dir>|backup|restore|remote <user@host> <dir> [task]" ;;
 esac

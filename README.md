@@ -21,6 +21,10 @@ bash assets/adev.sh list
 bash assets/adev.sh install-core
 bash assets/adev.sh new ~/MyApp views com.yourname.myapp
 bash assets/adev.sh build ~/MyApp
+bash assets/adev.sh install platform:35              # any SDK platform or build-tools:<version>
+bash assets/adev.sh deps ~/MyApp list                # also: outdated, search <word>
+bash assets/adev.sh deps ~/MyApp add com.google.code.gson:gson
+bash assets/adev.sh deps ~/MyApp remove com.google.code.gson:gson
 ```
 
 Project types: `compose`, `views`, `java`, `capacitor`, `react-native`, `flutter` (needs a machine with the Flutter SDK). The package name is optional.
